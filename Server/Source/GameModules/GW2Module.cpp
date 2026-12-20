@@ -56,6 +56,8 @@ void Cypress::GW2Module::InitGameHooks()
 	INIT_HOOK(fb_Client_enterState, OFFSET_FB_CLIENT_ENTERSTATE);
 	// no idea what this is, it creates some kind of persistence related class
 	INIT_HOOK(fb_140DA9B90, OFFSET_FB_140DA9B90);
+	// fake non-zero self revive and team retry inventory counts
+	INIT_HOOK(fb_140C0E100, 0x140C0E100);
 	INIT_HOOK(fb_OnlineManager_onGotDisconnected, OFFSET_FB_ONLINEMANAGER_ONGOTDISCONNECTED);
 }
 
@@ -68,44 +70,28 @@ void Cypress::GW2Module::InitMemPatches()
 	BYTE gw2infconsumables[] = { 0xBA, 0x41, 0x00, 0x00, 0x00, 0x90 };
 	MemPatch(0x140D8EF3E, (unsigned char*)gw2infconsumables, sizeof(gw2infconsumables));
 
-	// allowing self revive & team retry without needing to have a corresponding consumable
-	// However, these patches alone are not enough to enable self revive/team retry
-	// for players on a Cypress private server. The UI controls that govern the in-game
-	// self revive and team retry buttons, 'MandownScreen_GardenOps' and 'TeamWipe_GardenOps',
-	// read the corresponding consumable inventory count from ClientPlayerPersistenceChannel,
-	// a data source which is independent of the functions these patches alter, and display
-	// it on screen. Cypress has never interacted with this data source so far (I guess
-	// implementing a complete local save system would be required for this), so the game
-	// always shows your inventory count as 0. Without a mod, an inventory count of 0
-	// means these buttons are never displayed. The code below cannot do anything about this issue.
-
-	// skip inventory check in function DeathListener.SelfRevive
-	const BYTE gw2selfreviveinvcheck[] = { 0x0F, 0x84, 0x47, 0x04, 0x00, 0x00 };
-	if ( memcmp( (const void*)0x140D96C37, gw2selfreviveinvcheck, sizeof( gw2selfreviveinvcheck ) ) == 0 )
-		MemSet( 0x140D96C37, 0x90, sizeof( gw2selfreviveinvcheck ) );
-	else
-		CYPRESS_LOGMESSAGE( LogLevel::Warning, "self revive patch site mismatch, expected 0F 84 47 04 00 00" );
+	// allow self revive & team retry
+	// skip the inventory check in DeathListener.SelfRevive
+	MemSet( 0x140D96C37, 0x90, 6 );
 
 	// prevent client from emitting 'TeamLifeCounter.OnTeamRevivesExhausted' signal.
-	const BYTE gw2teamretrysite[] = { 0x74, 0x21 };
-	if ( memcmp( (const void*)0x140F88220, gw2teamretrysite, sizeof( gw2teamretrysite ) ) == 0 )
-		MemSet( 0x140F88220, 0x90, sizeof( gw2teamretrysite ) );
-	else
-		CYPRESS_LOGMESSAGE( LogLevel::Warning, "team retry patch site 1 mismatch, expected 74 21" );
+	MemSet( 0x140F88220, 0x90, 2 );
 
 	// the same check exists a second time
-	const BYTE gw2teamretrysite2[] = { 0x74, 0x1F };
-	if ( memcmp( (const void*)0x140F87A39, gw2teamretrysite2, sizeof( gw2teamretrysite2 ) ) == 0 )
-		MemSet( 0x140F87A39, 0x90, sizeof( gw2teamretrysite2 ) );
-	else
-		CYPRESS_LOGMESSAGE( LogLevel::Warning, "team retry patch site 2 mismatch, expected 74 1F" );
+	MemSet( 0x140F87A39, 0x90, 2 );
 
-	// stop server side check and consumes a team retry consumable
-	const BYTE gw2teamreviveinvcheck[] = { 0x0F, 0x84, 0x9C, 0x04, 0x00, 0x00 };
-	if ( memcmp( (const void*)0x140F882F4, gw2teamreviveinvcheck, sizeof( gw2teamreviveinvcheck ) ) == 0 )
-		MemSet( 0x140F882F4, 0x90, sizeof( gw2teamreviveinvcheck ) );
-	else
-		CYPRESS_LOGMESSAGE( LogLevel::Warning, "team retry patch site 3 mismatch, expected 0F 84 9C 04 00 00" );
+	// stop the server-side check and consumption of a team retry consumable
+	MemSet( 0x140F882F4, 0x90, 6 );
+
+	// Remove the ServerPlayer m_stateMask bit 0x10 tests.
+	// On Cypress a normal human player's mask is 0x18, which would skip the inventory lookups.
+	// not sure meaning of this bit, it likely marks whether the player is valid (has a valid Blaze profile).
+	MemSet( 0x140C18FF8, 0x90, 4 );
+	MemSet( 0x140DCF4C6, 0x90, 4 );
+
+	// for BossHunt mode: return 1 for each player's team retry count so the summed team retry count is non-zero.
+	BYTE bossHuntTeamRetryAvailabilityReplacement[] = { 0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3 }; // mov eax, 1; ret
+	MemPatch( 0x140E9EE90, bossHuntTeamRetryAvailabilityReplacement, sizeof( bossHuntTeamRetryAvailabilityReplacement ) );
 
 #if(HAS_DEDICATED_SERVER)
 	MemSet(0x1401A9AE0, 0x90, 6); //unlock all commands

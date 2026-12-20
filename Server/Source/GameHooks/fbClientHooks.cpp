@@ -108,6 +108,44 @@ DEFINE_HOOK(
 }
 #endif
 
+#ifdef CYPRESS_GW2
+// Fake the self revive and team retry inventory counts to make corresponding revival buttons appear.
+// Data path:
+//   0x140C0E100 -> 0x140C18FE0 query "selfrevive" / 0x140DCF460 query "teamrevive"
+//               -> ClientPlayerProxyEntity -> ClientPlayerPersistenceChannel -> UI widgets
+// Note: there's a near-identical lookup function at for the same inventory table 0x140C0E480;
+// it's used by the real check/charge path patched in GW2Module::InitMemPatches.
+DEFINE_HOOK(
+	fb_140C0E100,
+	__fastcall,
+	void*,
+
+	void* inventoryManager,
+	const char* key,
+	int playerIndex
+)
+{
+	struct FakeInventoryEntry
+	{
+		uint64_t Unknown0; // unused on this UI path; but the 0x140C0E480 path requires it to be non-zero
+		uint32_t Have;
+		uint32_t Used;
+	};
+	static FakeInventoryEntry fakeSelfReviveEntry = { 0, 0x42, 0 };
+	static FakeInventoryEntry fakeTeamReviveEntry = { 0, 0x42, 0 };
+
+	if (key)
+	{
+		if (strcmp(key, "selfrevive") == 0)
+			return &fakeSelfReviveEntry;
+		if (strcmp(key, "teamrevive") == 0)
+			return &fakeTeamReviveEntry;
+	}
+
+	return Orig_fb_140C0E100(inventoryManager, key, playerIndex);
+}
+#endif
+
 DEFINE_HOOK(
 	fb_OnlineManager_connectToAddress,
 	__fastcall,

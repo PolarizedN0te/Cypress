@@ -39,6 +39,18 @@ DECLARE_HOOK(
 	const char* serverPassword
 );
 
+#ifdef CYPRESS_GW2
+DECLARE_HOOK(
+	fb_140C0E100,
+	__fastcall,
+	void*,
+
+	void* inventoryManager,
+	const char* key,
+	int playerIndex
+);
+#endif
+
 #ifdef CYPRESS_BFN
 DECLARE_HOOK(
 	fb_OnlineManager_onGotDisconnected,
